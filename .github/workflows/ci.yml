@@ -1,0 +1,120 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  dart:
+    name: Dart (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Install native test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential \
+            clang \
+            cmake \
+            pkg-config \
+            rustc \
+            cargo \
+            libsqlite3-0 \
+            libargon2-1 \
+            libwebkit2gtk-4.1-dev \
+            xvfb \
+            7zip \
+            libarchive-tools
+
+      - name: Setup Dart
+        uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91
+        with:
+          sdk: "3.14"
+
+      - name: Resolve workspace dependencies
+        run: dart pub get
+
+      - name: Check formatting
+        run: dart format --output=none --set-exit-if-changed packages
+
+      - name: Analyze packages
+        run: dart analyze --fatal-infos packages/inkarr_core packages/inkarr_runner
+
+      - name: Run inkarr_core tests
+        working-directory: packages/inkarr_core
+        run: dart test
+
+      - name: Run inkarr_runner tests
+        working-directory: packages/inkarr_runner
+        run: dart test
+
+  frontend:
+    name: Frontend (test & build)
+    runs-on: ubuntu-24.04
+    env:
+      SCARF_ANALYTICS: "false"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Run tests
+        working-directory: frontend
+        run: npm test
+
+      - name: Build production bundle & self-hosted Swagger UI
+        working-directory: frontend
+        run: npm run build
+
+  docker:
+    name: Docker (${{ matrix.arch }})
+    needs: [dart, frontend]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Build Inkarr Core image
+        run: docker build --file Dockerfile --tag inkarr:ci-${{ matrix.arch }} .
+
+      - name: Build Inkarr Runner image
+        run: docker build --file Dockerfile.runner --tag inkarr-runner:ci-${{ matrix.arch }} .

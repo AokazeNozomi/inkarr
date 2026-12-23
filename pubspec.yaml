@@ -1,0 +1,10 @@
+name: inkarr_workspace
+description: Zero-scraper Manga, Comics, and Doujinshi acquisition and packaging *arr service built on unisource and Fulfillment Protocol v1.
+publish_to: none
+
+environment:
+  sdk: ^3.14.0
+
+workspace:
+  - packages/inkarr_core
+  - packages/inkarr_runner

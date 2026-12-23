@@ -1,0 +1,53 @@
+site_name: Inkarr Docs
+site_description: Documentation for Inkarr — zero-scraper Manga, Comics, and Doujinshi *arr service with isolated multi-ecosystem extension sandboxing.
+site_url: https://aokazenozomi.github.io/inkarr/
+repo_url: https://github.com/AokazeNozomi/inkarr
+repo_name: AokazeNozomi/inkarr
+edit_uri: edit/main/docs/
+
+theme:
+  name: material
+  palette:
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      accent: deep purple
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      accent: deep purple
+      toggle:
+        icon: material/brightness-7
+        name: Switch to light mode
+  features:
+    - navigation.instant
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+
+plugins:
+  - search
+
+markdown_extensions:
+  - admonition
+  - pymdownx.details
+  - pymdownx.superfences
+  - tables
+  - toc:
+      permalink: true
+
+nav:
+  - Home: index.md
+  - Getting Started:
+      - Installation: getting-started/installation.md
+  - Configuration:
+      - Integrations & Komga: configuration/integrations.md
+      - Extensions & Trust Gate: configuration/extensions.md
+  - API:
+      - Overview & Reference: api/overview.md

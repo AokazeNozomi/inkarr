@@ -1,0 +1,1507 @@
+openapi: 3.1.0
+info:
+  title: Inkarr API
+  version: 0.1.0
+  description: >-
+    Zero-scraper Manga, Comics, and Doujinshi acquisition and CBZ packaging
+    service implementing Fulfillment Protocol v1, multi-ecosystem TrustGate
+    extension hosting via `inkarr-runner`, clean retail DLsite integration,
+    scoped AniList metadata hydration, and Komga library scan notifications.
+servers:
+  - url: /
+security:
+  - ApiKeyAuth: []
+  - BearerAuth: []
+  - SessionCookieAuth: []
+tags:
+  - name: System
+    description: Health, Fulfillment Protocol v1 status, redacted diagnostics, and self-hosted API docs.
+  - name: Auth
+    description: Single-admin local setup, login, logout, and authentication state.
+  - name: Catalog
+    description: Catalog browsing, search, item metadata, opaque cover proxy, and Prowlarr Books/Comics release search.
+  - name: Requests
+    description: Fulfillment request creation, status polling, cancellation, and persistent job queue inspection.
+  - name: Library
+    description: Promoted CBZ library browsing, rescanning, ComicInfo.xml re-injection, and explicit metadata hydration.
+  - name: Extensions
+    description: Multi-ecosystem (Aidoku, Paperback, Mangayomi, Tachi) repositories and SHA-256 TrustGate approval lifecycle.
+  - name: DLsite
+    description: Isolated per-user DLsite session sync and purchased Doujinshi/Manga library listing.
+  - name: Settings
+    description: Non-secret persisted application settings.
+paths:
+  /healthz:
+    get:
+      tags: [System]
+      summary: Liveness probe
+      security: []
+      responses:
+        '200':
+          description: Service is running.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok]
+                properties:
+                  ok:
+                    type: boolean
+  /api/v1/system/status:
+    get:
+      tags: [System]
+      summary: Fulfillment Protocol v1 system status
+      responses:
+        '200':
+          description: Service capabilities and enabled providers.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FulfillmentSystemStatus'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/v1/system/summary:
+    get:
+      tags: [System]
+      summary: Redacted runtime configuration summary
+      responses:
+        '200':
+          description: Non-secret paths, URLs, and boolean configured flags.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api-docs:
+    get:
+      tags: [System]
+      summary: Authenticated zero-CDN Swagger UI
+      responses:
+        '200':
+          description: Swagger UI HTML shell compatible with script-src 'self'.
+          content:
+            text/html:
+              schema:
+                type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api-docs/swagger-init.js:
+    get:
+      tags: [System]
+      summary: External Swagger UI bootstrap script
+      responses:
+        '200':
+          description: JavaScript initializer with validatorUrl disabled and persistAuthorization disabled.
+          content:
+            application/javascript:
+              schema:
+                type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api-docs/openapi.yaml:
+    get:
+      tags: [System]
+      summary: OpenAPI 3.1 YAML specification
+      responses:
+        '200':
+          description: OpenAPI YAML document.
+          content:
+            application/yaml:
+              schema:
+                type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /swagger-ui/{file}:
+    get:
+      tags: [System]
+      summary: Authenticated self-hosted Swagger UI static asset
+      parameters:
+        - name: file
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [swagger-ui.css, swagger-ui-bundle.js]
+      responses:
+        '200':
+          description: Allowlisted Swagger UI CSS or JavaScript asset.
+          content:
+            text/css:
+              schema:
+                type: string
+            application/javascript:
+              schema:
+                type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/auth/status:
+    get:
+      tags: [Auth]
+      summary: Current authentication mode and session status
+      security: []
+      responses:
+        '200':
+          description: Authentication state summary.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthStatusResponse'
+  /api/v1/auth/setup:
+    post:
+      tags: [Auth]
+      summary: Create the single local administrator account
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CredentialsRequest'
+      responses:
+        '201':
+          description: Admin account created and session cookie issued.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthSessionResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /api/v1/auth/login:
+    post:
+      tags: [Auth]
+      summary: Authenticate with local admin credentials
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CredentialsRequest'
+      responses:
+        '200':
+          description: Session cookie issued.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthSessionResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /api/v1/auth/logout:
+    post:
+      tags: [Auth]
+      summary: Revoke active session and clear cookie
+      responses:
+        '200':
+          description: Logged out.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [authenticated]
+                properties:
+                  authenticated:
+                    type: boolean
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/v1/catalog/browse:
+    get:
+      tags: [Catalog]
+      summary: Browse catalog items
+      parameters:
+        - $ref: '#/components/parameters/ProviderIdQuery'
+        - name: query
+          in: query
+          schema:
+            type: string
+        - name: mode
+          in: query
+          schema:
+            type: string
+        - name: sort
+          in: query
+          schema:
+            type: string
+        - name: cursor
+          in: query
+          schema:
+            type: string
+        - $ref: '#/components/parameters/PageQuery'
+        - $ref: '#/components/parameters/LimitQuery'
+      responses:
+        '200':
+          description: Catalog item page.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalogItemListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/catalog/search:
+    get:
+      tags: [Catalog]
+      summary: Search catalog items
+      parameters:
+        - name: query
+          in: query
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/ProviderIdQuery'
+        - name: cursor
+          in: query
+          schema:
+            type: string
+        - $ref: '#/components/parameters/PageQuery'
+        - $ref: '#/components/parameters/LimitQuery'
+      responses:
+        '200':
+          description: Matching catalog items.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalogItemListResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/v1/catalog/cover:
+    get:
+      tags: [Catalog]
+      summary: Fetch cached raster cover by opaque token query parameter
+      parameters:
+        - name: ref
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: '^[0-9a-f]{64}$'
+      responses:
+        '200':
+          description: Verified raster cover image bytes.
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/webp:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/catalog/cover/{ref}:
+    get:
+      tags: [Catalog]
+      summary: Fetch cached raster cover by opaque token path parameter
+      parameters:
+        - name: ref
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^[0-9a-f]{64}$'
+      responses:
+        '200':
+          description: Verified raster cover image bytes.
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/webp:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/catalog/{providerId}/{externalId}:
+    get:
+      tags: [Catalog]
+      summary: Fetch catalog item detail
+      parameters:
+        - name: providerId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: externalId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Full catalog item detail.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FulfillmentCatalogDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/releases/search:
+    get:
+      tags: [Catalog]
+      summary: Search Prowlarr releases in Books/Comics categories (7000, 7030)
+      parameters:
+        - name: query
+          in: query
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/ProviderIdQuery'
+        - name: externalId
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Ranked release candidates.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/FulfillmentReleaseCandidate'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/requests:
+    post:
+      tags: [Requests]
+      summary: Queue a new fulfillment request
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FulfillmentRequestPayload'
+      responses:
+        '202':
+          description: Fulfillment request accepted and queued.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FulfillmentJobStatus'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+    get:
+      tags: [Requests]
+      summary: List fulfillment request statuses (optionally filtered by ids)
+      parameters:
+        - $ref: '#/components/parameters/RequestIdsQuery'
+      responses:
+        '200':
+          description: Matching or recent fulfillment requests.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobStatusListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/v1/requests/status:
+    get:
+      tags: [Requests]
+      summary: Batch-poll fulfillment request statuses
+      parameters:
+        - $ref: '#/components/parameters/RequestIdsQuery'
+      responses:
+        '200':
+          description: Matching request statuses.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobStatusListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/v1/requests/{id}:
+    delete:
+      tags: [Requests]
+      summary: Cancel a fulfillment request
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Updated cancelled request status.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FulfillmentJobStatus'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/requests/{id}/cancel:
+    post:
+      tags: [Requests]
+      summary: Cancel a fulfillment request (Fulfillment Protocol v1)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Updated cancelled request status.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FulfillmentJobStatus'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/queue:
+    get:
+      tags: [Requests]
+      summary: List persistent SQLite background jobs
+      parameters:
+        - $ref: '#/components/parameters/LimitQuery'
+      responses:
+        '200':
+          description: Recent job queue records.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/v1/library:
+    get:
+      tags: [Library]
+      summary: List promoted manga and doujinshi CBZ library works
+      parameters:
+        - $ref: '#/components/parameters/PageQuery'
+        - $ref: '#/components/parameters/LimitQuery'
+      responses:
+        '200':
+          description: Library items.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/FulfillmentLibraryItem'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/v1/library/scan:
+    post:
+      tags: [Library]
+      summary: Rescan DOUJINSHI_DIR and MANGA_DIR into the local library database
+      responses:
+        '200':
+          description: Scan summary.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, scannedWorks]
+                properties:
+                  ok:
+                    type: boolean
+                  scannedWorks:
+                    type: integer
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/v1/library/{externalId}:
+    get:
+      tags: [Library]
+      summary: Fetch a single promoted library work
+      parameters:
+        - $ref: '#/components/parameters/ExternalIdPath'
+      responses:
+        '200':
+          description: Library work record.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FulfillmentLibraryItem'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/library/{externalId}/actions:
+    post:
+      tags: [Library]
+      summary: Execute a post-promotion library action (Fulfillment Protocol v1)
+      parameters:
+        - $ref: '#/components/parameters/ExternalIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FulfillmentActionRequest'
+      responses:
+        '200':
+          description: Action execution result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FulfillmentActionResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/library/{externalId}/actions/{action}:
+    post:
+      tags: [Library]
+      summary: Execute a named post-promotion library action
+      parameters:
+        - $ref: '#/components/parameters/ExternalIdPath'
+        - name: action
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [hydrate, rescan, reinject_comicinfo]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Action execution result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FulfillmentActionResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/users/{userId}/dlsite/session:
+    get:
+      tags: [DLsite]
+      summary: Check whether a user has a stored DLsite session
+      parameters:
+        - $ref: '#/components/parameters/UserIdPath'
+      responses:
+        '200':
+          description: Session configuration status (never returns cookies).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DlsiteSessionStatus'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    put:
+      tags: [DLsite]
+      summary: Store or update a user's isolated DLsite session cookies
+      parameters:
+        - $ref: '#/components/parameters/UserIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DlsiteSessionRequest'
+      responses:
+        '200':
+          description: Session stored with `0600` permissions.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DlsiteSessionStatus'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    delete:
+      tags: [DLsite]
+      summary: Delete a user's stored DLsite session
+      parameters:
+        - $ref: '#/components/parameters/UserIdPath'
+      responses:
+        '200':
+          description: Session cleared.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DlsiteSessionStatus'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/v1/users/{userId}/dlsite-session:
+    put:
+      tags: [DLsite]
+      summary: Store or update a user's DLsite session (Fulfillment Client alias)
+      parameters:
+        - $ref: '#/components/parameters/UserIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DlsiteSessionRequest'
+      responses:
+        '200':
+          description: Session stored with `0600` permissions.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DlsiteSessionStatus'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    delete:
+      tags: [DLsite]
+      summary: Clear a user's DLsite session (Fulfillment Client alias)
+      parameters:
+        - $ref: '#/components/parameters/UserIdPath'
+      responses:
+        '200':
+          description: Session cleared.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DlsiteSessionStatus'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/v1/users/{userId}/dlsite/purchases:
+    get:
+      tags: [DLsite]
+      summary: List purchased DLsite Doujinshi/Manga works for a user
+      parameters:
+        - $ref: '#/components/parameters/UserIdPath'
+        - name: query
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Purchased Doujinshi/Manga works.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/v1/extensions/repos:
+    get:
+      tags: [Extensions]
+      summary: List configured multi-ecosystem extension repositories
+      responses:
+        '200':
+          description: Repository list.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ExtensionRepository'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [Extensions]
+      summary: Register a multi-ecosystem extension repository
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, ecosystem, indexUrl]
+              properties:
+                id:
+                  type: string
+                name:
+                  type: string
+                ecosystem:
+                  type: string
+                  enum: [aidoku, paperback, mangayomi, tachi]
+                indexUrl:
+                  type: string
+                  format: uri
+      responses:
+        '201':
+          description: Repository registered.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExtensionRepository'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/v1/extensions/repos/{repoId}:
+    delete:
+      tags: [Extensions]
+      summary: Remove an extension repository and its catalog entries
+      parameters:
+        - name: repoId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Repository removed.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok]
+                properties:
+                  ok:
+                    type: boolean
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/extensions/repos/{repoId}/sync:
+    post:
+      tags: [Extensions]
+      summary: Fetch repository catalog via inkarr-runner and update TrustGate metadata
+      parameters:
+        - name: repoId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Discovered and updated extensions.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExtensionListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/extensions:
+    get:
+      tags: [Extensions]
+      summary: List discovered and installed extensions
+      responses:
+        '200':
+          description: Extensions list.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExtensionListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/v1/extensions/{extensionId}/install:
+    post:
+      tags: [Extensions]
+      summary: Download and SHA-256-verify an extension artifact
+      parameters:
+        - $ref: '#/components/parameters/ExtensionIdPath'
+      responses:
+        '200':
+          description: Extension artifact installed in pending state until approved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InstalledExtension'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/extensions/{extensionId}/approve:
+    post:
+      tags: [Extensions]
+      summary: Approve an installed extension digest via the TrustGate
+      parameters:
+        - $ref: '#/components/parameters/ExtensionIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expectedSha256]
+              properties:
+                expectedSha256:
+                  type: string
+                  pattern: '^[0-9a-fA-F]{64}$'
+                  description: Exact SHA-256 hex digest presented to the administrator when approving the artifact.
+      responses:
+        '200':
+          description: Extension approved for execution.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InstalledExtension'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+  /api/v1/extensions/{extensionId}/disable:
+    post:
+      tags: [Extensions]
+      summary: Disable an extension and unstage it from inkarr-runner
+      parameters:
+        - $ref: '#/components/parameters/ExtensionIdPath'
+      responses:
+        '200':
+          description: Extension disabled.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InstalledExtension'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/extensions/{extensionId}/settings:
+    put:
+      tags: [Extensions]
+      summary: Update per-extension settings
+      parameters:
+        - $ref: '#/components/parameters/ExtensionIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Updated extension record.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InstalledExtension'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/settings:
+    get:
+      tags: [Settings]
+      summary: Fetch non-secret persisted settings
+      responses:
+        '200':
+          description: Key-value map of non-secret settings.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [settings]
+                properties:
+                  settings:
+                    type: object
+                    additionalProperties:
+                      type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    put:
+      tags: [Settings]
+      summary: Update non-secret persisted settings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Updated settings map.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [settings]
+                properties:
+                  settings:
+                    type: object
+                    additionalProperties:
+                      type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-Api-Key
+    BearerAuth:
+      type: http
+      scheme: bearer
+    SessionCookieAuth:
+      type: apiKey
+      in: cookie
+      name: inkarr_session
+  parameters:
+    ProviderIdQuery:
+      name: providerId
+      in: query
+      schema:
+        type: string
+    PageQuery:
+      name: page
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    LimitQuery:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+        default: 24
+    RequestIdsQuery:
+      name: ids
+      in: query
+      description: Repeated or comma-separated remoteRequestId values.
+      schema:
+        type: string
+    ExternalIdPath:
+      name: externalId
+      in: path
+      required: true
+      schema:
+        type: string
+    UserIdPath:
+      name: userId
+      in: path
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+    ExtensionIdPath:
+      name: extensionId
+      in: path
+      required: true
+      schema:
+        type: string
+  responses:
+    BadRequest:
+      description: Validation error.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Unauthorized:
+      description: Authentication required or invalid.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Forbidden:
+      description: Forbidden by policy, CSRF, TrustGate, or path safety checks.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NotFound:
+      description: Resource not found.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Conflict:
+      description: Resource state or SHA-256 digest conflict.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    UnsupportedMediaType:
+      description: Expected Content-Type application/json.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    RateLimited:
+      description: Rate limit exceeded.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    ServiceUnavailable:
+      description: Optional integration is not configured or unavailable.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+  schemas:
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+    AuthStatusResponse:
+      type: object
+      required: [authMode, setupRequired, authenticated]
+      properties:
+        authMode:
+          type: string
+          enum: [local, external]
+        setupRequired:
+          type: boolean
+        authenticated:
+          type: boolean
+        username:
+          type: string
+        authKind:
+          type: string
+    CredentialsRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+          format: password
+    AuthSessionResponse:
+      type: object
+      required: [authenticated, username, expiresAt]
+      properties:
+        authenticated:
+          type: boolean
+        username:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+    FulfillmentSystemStatus:
+      type: object
+      required: [appName, version, mediaType, capabilities, providers]
+      properties:
+        appName:
+          type: string
+        version:
+          type: string
+        mediaType:
+          type: string
+        capabilities:
+          type: array
+          items:
+            type: string
+        providers:
+          type: array
+          items:
+            $ref: '#/components/schemas/FulfillmentProviderInfo'
+    FulfillmentProviderInfo:
+      type: object
+      required: [id, name, enabled]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        enabled:
+          type: boolean
+        ecosystem:
+          type: string
+    FulfillmentCatalogItem:
+      type: object
+      required: [providerId, externalId, title, creators, tags, contentRating, metrics]
+      properties:
+        providerId:
+          type: string
+        externalId:
+          type: string
+        canonicalUrl:
+          type: string
+        title:
+          type: string
+        subtitle:
+          type: string
+        creators:
+          type: array
+          items:
+            type: string
+        tags:
+          type: array
+          items:
+            type: string
+        language:
+          type: string
+        contentRating:
+          type: string
+        coverRef:
+          type: string
+        metrics:
+          type: object
+          additionalProperties: true
+    FulfillmentCatalogDetail:
+      allOf:
+        - $ref: '#/components/schemas/FulfillmentCatalogItem'
+        - type: object
+          properties:
+            description:
+              type: string
+            previewRefs:
+              type: array
+              items:
+                type: string
+            unitCount:
+              type: integer
+            releaseDate:
+              type: string
+    CatalogItemListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/FulfillmentCatalogItem'
+    FulfillmentReleaseCandidate:
+      type: object
+      required: [guid, indexerId, title, sizeBytes, protocol]
+      properties:
+        guid:
+          type: string
+        indexerId:
+          type: integer
+        indexerName:
+          type: string
+        title:
+          type: string
+        sizeBytes:
+          type: integer
+        protocol:
+          type: string
+        seeders:
+          type: integer
+        ageDays:
+          type: integer
+        downloadUrl:
+          type: string
+        infoUrl:
+          type: string
+    FulfillmentRequestPayload:
+      type: object
+      required: [externalId, title, requestedBy]
+      properties:
+        externalId:
+          type: string
+        providerId:
+          type: string
+        sourceUrl:
+          type: string
+        title:
+          type: string
+        creators:
+          type: array
+          items:
+            type: string
+        tags:
+          type: array
+          items:
+            type: string
+        requestedBy:
+          type: string
+        requestedByUserId:
+          type: integer
+        uniseerrRequestId:
+          type: integer
+        releaseOverride:
+          type: object
+          required: [guid, indexerId]
+          properties:
+            guid:
+              type: string
+            indexerId:
+              type: integer
+        options:
+          type: object
+          additionalProperties: true
+    FulfillmentJobStatus:
+      type: object
+      required: [remoteRequestId, status, progressPercent, stage]
+      properties:
+        remoteRequestId:
+          type: string
+        status:
+          type: string
+        progressPercent:
+          type: number
+        stage:
+          type: string
+        message:
+          type: string
+        error:
+          type: string
+        libraryExternalId:
+          type: string
+        updatedAt:
+          type: string
+          format: date-time
+    JobStatusListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/FulfillmentJobStatus'
+    FulfillmentLibraryItem:
+      type: object
+      required: [externalId, providerId, canonicalIds, title, isAdult, capabilitiesState, updatedAt]
+      properties:
+        externalId:
+          type: string
+        providerId:
+          type: string
+        canonicalIds:
+          type: object
+          additionalProperties:
+            type: string
+        title:
+          type: string
+        subtitle:
+          type: string
+        isAdult:
+          type: boolean
+        mediaServerHint:
+          type: string
+        capabilitiesState:
+          type: object
+          additionalProperties: true
+        updatedAt:
+          type: string
+          format: date-time
+    FulfillmentActionRequest:
+      type: object
+      required: [action]
+      properties:
+        action:
+          type: string
+          enum: [hydrate, rescan, reinject_comicinfo]
+        parameters:
+          type: object
+          additionalProperties: true
+    FulfillmentActionResult:
+      type: object
+      required: [ok]
+      properties:
+        ok:
+          type: boolean
+        message:
+          type: string
+        data:
+          type: object
+          additionalProperties: true
+    DlsiteSessionRequest:
+      type: object
+      description: Accepts a cookie string (`Cookie:` header, Netscape format, or JSON string) or JSON array of cookie objects under `cookies`, `cookieHeader`, or `rawCookies`.
+      properties:
+        cookies:
+          oneOf:
+            - type: string
+            - type: array
+              items:
+                type: object
+        cookieHeader:
+          type: string
+        rawCookies:
+          type: string
+    DlsiteSessionStatus:
+      type: object
+      required: [userId, configured, cookieCount]
+      properties:
+        userId:
+          type: integer
+        configured:
+          type: boolean
+        cookieCount:
+          type: integer
+    ExtensionRepository:
+      type: object
+      required: [id, name, ecosystem, indexUrl, enabled, createdAt]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        ecosystem:
+          type: string
+          enum: [aidoku, paperback, mangayomi, tachi]
+        indexUrl:
+          type: string
+          format: uri
+        enabled:
+          type: boolean
+        lastSyncedAt:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+    InstalledExtension:
+      type: object
+      required:
+        [
+          id,
+          repoId,
+          ecosystem,
+          name,
+          version,
+          downloadUrl,
+          sha256,
+          status,
+          languages,
+          contentRating,
+          settings,
+          installed,
+          updatedAt,
+        ]
+      properties:
+        id:
+          type: string
+        repoId:
+          type: string
+        ecosystem:
+          type: string
+          enum: [aidoku, paperback, mangayomi, tachi]
+        name:
+          type: string
+        version:
+          type: string
+        downloadUrl:
+          type: string
+          format: uri
+        sha256:
+          type: string
+        approvedSha256:
+          type: string
+        status:
+          type: string
+          enum: [pending_approval, approved, digest_changed, disabled]
+        languages:
+          type: array
+          items:
+            type: string
+        contentRating:
+          type: string
+        apiFamily:
+          type: string
+        settings:
+          type: object
+          additionalProperties: true
+        installed:
+          type: boolean
+        updatedAt:
+          type: string
+          format: date-time
+    ExtensionListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/InstalledExtension'

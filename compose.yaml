@@ -1,0 +1,77 @@
+services:
+  inkarr:
+    image: ghcr.io/aokazenozomi/inkarr:latest
+    container_name: inkarr
+    restart: unless-stopped
+    user: "${PUID:-1000}:${PGID:-10000}"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=256m
+    ports:
+      - "${INKARR_PORT:-8092}:8092"
+    environment:
+      PORT: "8092"
+      STATIC_DIR: /app/static
+      CONFIG_DIR: /config
+      DATA_DIR: /data
+      MANGA_DIR: /data/media/manga
+      DOUJINSHI_DIR: /data/doujinshi
+      RUNNER_URL: http://inkarr-runner:8093
+      RUNNER_TOKEN: "${RUNNER_TOKEN:?Generate RUNNER_TOKEN (e.g. openssl rand -hex 32)}"
+      # Optional integrations
+      # PUBLIC_BASE_URL: https://inkarr.example.com
+      # API_KEY: ""
+      # AUTH_MODE: local
+      # TRUSTED_PROXIES: ""
+      # PROWLARR_URL: http://prowlarr:9696
+      # PROWLARR_API_KEY: ""
+      # SABNZBD_URL: http://sabnzbd:8080
+      # SABNZBD_API_KEY: ""
+      # QBITTORRENT_URL: http://qbittorrent:8080
+      # QBITTORRENT_USERNAME: ""
+      # QBITTORRENT_PASSWORD: ""
+      # REMOTE_PATH_MAPPINGS_JSON: "[]"
+      # KOMGA_URL: http://komga:25600
+      # KOMGA_API_KEY: ""
+      # KOMGA_LIBRARY_ID: ""
+      # ANILIST_ENABLED: "true"
+      # WEBHOOK_URL: http://uniseerr:8080/api/webhooks/fulfillment/inkarr-1
+      # WEBHOOK_SECRET: ""
+      # WEBHOOK_INSTANCE_ID: "inkarr-1"
+    volumes:
+      - ./config:/config
+      - ./data:/data
+    depends_on:
+      inkarr-runner:
+        condition: service_healthy
+    networks:
+      - inkarr-net
+
+  inkarr-runner:
+    image: ghcr.io/aokazenozomi/inkarr-runner:latest
+    container_name: inkarr-runner
+    restart: unless-stopped
+    user: "65532:65532"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=128m
+    # Zero /config or /data mounts — isolated multi-ecosystem unisource egress sandbox
+    environment:
+      RUNNER_PORT: "8093"
+      RUNNER_TOKEN: "${RUNNER_TOKEN:?Generate RUNNER_TOKEN (e.g. openssl rand -hex 32)}"
+      ALLOW_JVM_EXTENSIONS: "false"
+      # JP_PROXY_URL: https://jp-proxy.example.com:8888
+    networks:
+      - inkarr-net
+
+networks:
+  inkarr-net:
+    driver: bridge
